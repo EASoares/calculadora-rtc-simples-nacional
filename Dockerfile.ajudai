@@ -1,0 +1,31 @@
+FROM maven:3.9.11-eclipse-temurin-25 AS build
+
+WORKDIR /workspace
+COPY pom.xml ./
+RUN mvn --batch-mode dependency:go-offline
+
+COPY src ./src
+RUN mvn --batch-mode -DskipTests package
+
+FROM eclipse-temurin:25-jre-jammy
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home rtc
+
+WORKDIR /app
+COPY --from=build /workspace/target/api-simples-nacional.jar /app/api-simples-nacional.jar
+
+RUN mkdir -p /app/calculadora/db && chown -R rtc:rtc /app
+
+USER rtc
+
+ENV JAVA_TOOL_OPTIONS="-XX:-UseBASE64Intrinsics --enable-native-access=ALL-UNNAMED"
+
+EXPOSE 8082 9103
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=45s --retries=12 \
+  CMD curl --fail --silent http://127.0.0.1:9103/health >/dev/null || exit 1
+
+ENTRYPOINT ["java", "-Dspring.profiles.active=offline", "-jar", "/app/api-simples-nacional.jar"]
